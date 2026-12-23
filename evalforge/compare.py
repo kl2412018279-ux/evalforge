@@ -3,6 +3,7 @@ import sys
 from rich.console import Console
 from rich.table import Table
 from evalforge.runner import load_suite, evaluate
+from evalforge.store import save_run
 
 console = Console()
 
@@ -39,17 +40,20 @@ def main():
     judge_model = suite.get("judge_model", suite["model"])
 
     all_results = {}
+    run_ids = {}
     for v in variants:
         console.print(f"Running [bold]{v['name']}[/] ...")
         model = v.get("model", suite["model"])
         system = v.get("system", suite.get("system"))
-        all_results[v["name"]] = evaluate(suite, model, system, judge_model)
+        results = evaluate(suite, model, system, judge_model)
+        all_results[v["name"]] = results
+        run_ids[v["name"]] = save_run(suite["name"], v["name"], model, judge_model, system, results)
 
     names = list(all_results.keys())
     table = Table(title=f"EvalForge A/B: {suite['name']} (judge: {judge_model})", show_lines=True)
     table.add_column("Test")
     for name in names:
-        table.add_column(name)
+        table.add_column(f"{name} (#{run_ids[name]})")
 
     for i, case in enumerate(suite["cases"]):
         row = [case["id"]]
@@ -68,6 +72,8 @@ def main():
     # Winner: highest score, then lowest latency
     winner = sorted(names, key=lambda n: (-summaries[n]["score"], summaries[n]["avg_latency"]))[0]
     console.print(f"\n🏆 Winner: [bold green]{winner}[/] ({summaries[winner]['score']:.0%}, {summaries[winner]['avg_latency']:.2f}s avg)")
+    ids = list(run_ids.values())
+    console.print(f"Diff the first two: python -m evalforge.history diff {ids[0]} {ids[1]}")
     return 0
 
 

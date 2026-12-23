@@ -4,6 +4,7 @@ from rich.console import Console
 from rich.table import Table
 from evalforge.provider import Provider
 from evalforge.scorers import SCORERS
+from evalforge.store import save_run
 
 console = Console()
 
@@ -49,7 +50,10 @@ def evaluate(suite, model, system, judge_model):
 def run_suite(path, threshold=0.8):
     suite = load_suite(path)
     model = suite["model"]
-    results = evaluate(suite, model, suite.get("system"), suite.get("judge_model", model))
+    judge_model = suite.get("judge_model", model)
+    system = suite.get("system")
+    results = evaluate(suite, model, system, judge_model)
+    run_id = save_run(suite["name"], "default", model, judge_model, system, results)
 
     table = Table(title=f"EvalForge: {suite['name']} ({model})", show_lines=True)
     for col in ["Test", "Result", "Latency (s)", "Tokens", "Output", "Notes"]:
@@ -64,6 +68,7 @@ def run_suite(path, threshold=0.8):
     score = passed / len(results)
     console.print(table)
     console.print(f"\nScore: [bold]{score:.0%}[/] ({passed}/{len(results)} passed, threshold {threshold:.0%})")
+    console.print(f"Saved as run [bold]#{run_id}[/]  →  python -m evalforge.history show {run_id}")
     return 0 if score >= threshold else 1
 
 
