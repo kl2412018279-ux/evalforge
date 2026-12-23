@@ -8,6 +8,11 @@ from evalforge.scorers import SCORERS
 console = Console()
 
 
+def load_suite(path):
+    with open(path, encoding="utf-8") as f:
+        return yaml.safe_load(f)
+
+
 def check_case(output, checks, ctx):
     all_ok = True
     notes = []
@@ -21,32 +26,44 @@ def check_case(output, checks, ctx):
     return all_ok, "; ".join(notes)
 
 
+def evaluate(suite, model, system, judge_model):
+    """Run every case in a suite against one model + system prompt."""
+    provider = Provider(model=model)
+    judge = Provider(model=judge_model)
+    results = []
+    for case in suite["cases"]:
+        r = provider.complete(case["prompt"], system)
+        ctx = {"prompt": case["prompt"], "judge": judge}
+        ok, notes = check_case(r["output"], case.get("checks", []), ctx)
+        results.append({
+            "id": case["id"],
+            "ok": ok,
+            "notes": notes,
+            "output": r["output"],
+            "latency_s": r["latency_s"],
+            "tokens": r["tokens"],
+        })
+    return results
+
+
 def run_suite(path, threshold=0.8):
-    with open(path, encoding="utf-8") as f:
-        suite = yaml.safe_load(f)
+    suite = load_suite(path)
+    model = suite["model"]
+    results = evaluate(suite, model, suite.get("system"), suite.get("judge_model", model))
 
-    provider = Provider(model=suite["model"])
-    judge = Provider(model=suite.get("judge_model", suite["model"]))
-    system = suite.get("system")
-
-    table = Table(title=f"EvalForge: {suite['name']} ({suite['model']})", show_lines=True)
+    table = Table(title=f"EvalForge: {suite['name']} ({model})", show_lines=True)
     for col in ["Test", "Result", "Latency (s)", "Tokens", "Output", "Notes"]:
         table.add_column(col)
 
-    passed = 0
-    for case in suite["cases"]:
-        result = provider.complete(case["prompt"], system)
-        ctx = {"prompt": case["prompt"], "judge": judge}
-        ok, notes = check_case(result["output"], case.get("checks", []), ctx)
-        if ok:
-            passed += 1
-        status = "[green]PASS[/]" if ok else "[red]FAIL[/]"
-        preview = result["output"][:50].replace("\n", " ")
-        table.add_row(case["id"], status, str(result["latency_s"]), str(result["tokens"]), preview, notes)
+    for r in results:
+        status = "[green]PASS[/]" if r["ok"] else "[red]FAIL[/]"
+        preview = r["output"][:50].replace("\n", " ")
+        table.add_row(r["id"], status, str(r["latency_s"]), str(r["tokens"]), preview, r["notes"])
 
-    score = passed / len(suite["cases"])
+    passed = sum(r["ok"] for r in results)
+    score = passed / len(results)
     console.print(table)
-    console.print(f"\nScore: [bold]{score:.0%}[/] ({passed}/{len(suite['cases'])} passed, threshold {threshold:.0%})")
+    console.print(f"\nScore: [bold]{score:.0%}[/] ({passed}/{len(results)} passed, threshold {threshold:.0%})")
     return 0 if score >= threshold else 1
 
 
