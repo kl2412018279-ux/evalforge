@@ -4,6 +4,8 @@
 
 > Unit tests protect code. EvalForge protects prompts and models.
 
+docs/demo.png
+
 ## Why
 Changing a prompt or swapping a model can silently break an AI feature. EvalForge makes LLM behaviour testable, measurable and repeatable.
 
