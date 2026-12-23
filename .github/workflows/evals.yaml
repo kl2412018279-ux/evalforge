@@ -1,0 +1,54 @@
+name: EvalForge CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  unit-tests:
+    name: Unit tests (harness)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Run pytest
+        run: python -m pytest -q
+
+  llm-quality-gate:
+    name: LLM quality gate
+    needs: unit-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Install Ollama
+        run: curl -fsSL https://ollama.com/install.sh | sh
+
+      - name: Start Ollama and pull model
+        run: |
+          curl -s http://localhost:11434 || (ollama serve > ollama.log 2>&1 &)
+          for i in $(seq 1 30); do curl -s http://localhost:11434 && break; sleep 1; done
+          ollama pull qwen2.5:1.5b
+
+      - name: Run eval suite (fails build if below threshold)
+        run: python -m evalforge.runner suites/ci_smoke.yaml
+
+      - name: Upload run history
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evalforge-results
+          path: evalforge.db
