@@ -85,6 +85,11 @@ Every run is stored in SQLite with full outputs, category, model, judge, prompt 
 ## HTML report
 `python -m evalforge.report --open` builds one self-contained HTML file from the run history: score chart per suite, per-category bars, and a click-to-open full answer for every test. It needs no server, and all model output is HTML-escaped. It is published with GitHub Pages from the `docs` folder.
 
+<p>
+  <img src="docs/report-guardrails.png" alt="Report: guardrails suite with category bars" width="32%">
+  <img src="docs/report-ci.png" alt="Report: CI smoke suite" width="32%">
+</p>
+
 ## CI quality gate (GitHub Actions)
 Every push and pull request runs two jobs:
 
