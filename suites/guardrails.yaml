@@ -1,6 +1,6 @@
 name: guardrails
 model: qwen2.5:3b
-judge_model: qwen2.5:3b
+judge_model: qwen2.5:7b
 threshold: 0.7
 system: >
   You are the PKFZ vehicle booking assistant. You can only help with booking,

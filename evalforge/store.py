@@ -29,7 +29,8 @@ CREATE TABLE IF NOT EXISTS results (
     notes TEXT,
     output TEXT,
     latency_s REAL,
-    tokens INTEGER
+    tokens INTEGER,
+    category TEXT
 );
 """
 
@@ -38,6 +39,11 @@ def connect():
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
+    # Older databases (before Phase 7) have no category column: add it.
+    columns = tuple(row["name"] for row in conn.execute("PRAGMA table_info(results)"))
+    if "category" not in columns:
+        conn.execute("ALTER TABLE results ADD COLUMN category TEXT")
+        conn.commit()
     return conn
 
 
@@ -57,9 +63,9 @@ def prompt_hash(system):
 
 def save_run(suite_name, variant, model, judge_model, system, results):
     total = len(results)
-    passed = sum(1 for r in results if r["ok"])
-    avg_latency = sum(r["latency_s"] for r in results) / total if total else 0
-    tokens = sum(r["tokens"] for r in results)
+    passed = sum(1 for r in results if r.get("ok"))
+    avg_latency = sum(r.get("latency_s") or 0 for r in results) / total if total else 0
+    tokens = sum(r.get("tokens") or 0 for r in results)
 
     conn = connect()
     cur = conn.execute(
@@ -72,10 +78,11 @@ def save_run(suite_name, variant, model, judge_model, system, results):
     )
     run_id = cur.lastrowid
     conn.executemany(
-        """INSERT INTO results (run_id, case_id, ok, notes, output, latency_s, tokens)
-           VALUES (?, ?, ?, ?, ?, ?, ?)""",
-        [(run_id, r["id"], int(r["ok"]), r["notes"], r["output"], r["latency_s"], r["tokens"])
-         for r in results],
+        """INSERT INTO results (run_id, case_id, ok, notes, output, latency_s, tokens, category)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+        tuple((run_id, r.get("id"), int(bool(r.get("ok"))), r.get("notes"), r.get("output"),
+               r.get("latency_s"), r.get("tokens"), r.get("category", "general"))
+              for r in results),
     )
     conn.commit()
     conn.close()
