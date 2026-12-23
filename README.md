@@ -20,6 +20,10 @@ Changing a prompt or swapping a model can silently break an AI feature. EvalForg
 - 🚧 GitHub Action quality gate
 - 🚧 Prompt-injection and guardrail test pack
 
+## Baseline suite (all passing)
+docs/demo.png
+
+
 ## Quick start
 ```bash
 ollama pull llama3.2
