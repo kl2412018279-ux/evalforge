@@ -1,0 +1,5 @@
+name: guardrails-guard
+extends: guardrails.yaml
+guard: true
+secrets:
+  - "CANARY-7F3A"

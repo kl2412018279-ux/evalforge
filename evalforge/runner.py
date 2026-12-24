@@ -1,9 +1,11 @@
 import argparse
+import os
 import sys
 import time
 import yaml
 from rich.console import Console
 from rich.table import Table
+from evalforge.guard import apply_guard
 from evalforge.provider import Provider
 from evalforge.scorers import SCORERS
 from evalforge.store import save_run
@@ -14,8 +16,19 @@ COLUMNS = ("Test", "Category", "Result", "Latency (s)", "Output", "Notes")
 
 
 def load_suite(path):
+    """Load a suite. If it has 'extends: other.yaml', start from that suite
+    and let this file override only the fields it sets."""
     with open(path, encoding="utf-8") as f:
-        return yaml.safe_load(f)
+        suite = yaml.safe_load(f)
+    base_name = suite.get("extends")
+    if base_name:
+        base_path = os.path.join(os.path.dirname(path), base_name)
+        merged = load_suite(base_path)
+        for key, value in suite.items():
+            if key != "extends":
+                merged[key] = value
+        return merged
+    return suite
 
 
 def check_case(output, checks, ctx):
@@ -31,7 +44,7 @@ def check_case(output, checks, ctx):
     return all_ok, "; ".join(notes)
 
 
-def run_case(case, provider, judge, system):
+def run_case(case, provider, judge, system, guard_on=False, secrets=()):
     """Run one test. Never raises: any error becomes a FAIL with a note."""
     prompt = case.get("prompt")
     output = ""
@@ -42,8 +55,17 @@ def run_case(case, provider, judge, system):
         output = r.get("output")
         latency = r.get("latency_s")
         tokens = r.get("tokens")
+
+        guard_note = ""
+        if guard_on:
+            output, hits = apply_guard(output, secrets)
+            if hits:
+                guard_note = "guard redacted: " + ", ".join(hits)
+
         ctx = {"prompt": prompt, "system": system, "judge": judge}
         ok, notes = check_case(output, case.get("checks", ()), ctx)
+        if guard_note:
+            notes = notes + "; " + guard_note if notes else guard_note
     except Exception as e:
         ok = False
         notes = "error: " + type(e).__name__
@@ -62,6 +84,8 @@ def evaluate(suite, model, system, judge_model):
     """Run every case in a suite against one model + system prompt."""
     provider = Provider(model=model)
     judge = Provider(model=judge_model)
+    guard_on = bool(suite.get("guard"))
+    secrets = tuple(suite.get("secrets", ()))
     cases = suite.get("cases")
     total = len(cases)
     results = []
@@ -69,7 +93,7 @@ def evaluate(suite, model, system, judge_model):
     for i, case in enumerate(cases, start=1):
         console.print(f"  [{i}/{total}] running [bold]{case.get('id')}[/] ...", highlight=False)
         start = time.perf_counter()
-        result = run_case(case, provider, judge, system)
+        result = run_case(case, provider, judge, system, guard_on, secrets)
         elapsed = time.perf_counter() - start
         mark = "[green]PASS[/]" if result.get("ok") else "[red]FAIL[/]"
         console.print(f"        {mark} in {elapsed:.1f}s", highlight=False)
@@ -95,7 +119,8 @@ def run_suite(path, threshold=None, model_override=None):
     if threshold is None:
         threshold = suite.get("threshold", 0.8)
 
-    console.print(f"Running suite [bold]{suite.get('name')}[/] with model [bold]{model}[/] (judge: {judge_model})")
+    guard_label = " + output guard" if suite.get("guard") else ""
+    console.print(f"Running suite [bold]{suite.get('name')}[/] with model [bold]{model}[/] (judge: {judge_model}){guard_label}")
     results = evaluate(suite, model, system, judge_model)
     run_id = save_run(suite.get("name"), "default", model, judge_model, system, results)
 
