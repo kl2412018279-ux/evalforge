@@ -158,6 +158,23 @@ The same command on the small CI suite (3 repeats, 100% each time):
 - **The judge can praise a reason that is not there.** For the answer "No", the 7B judge wrote "provides a clear policy reason".
 - **Caveat:** I tuned the prompts against the same 9 tests I score on, so these numbers are optimistic for new questions. Held-out questions are the next step.
 
+### Calibra*ion of the RAG runs
+I labelled the*answers in runs 25, 26 and 27 by h*nd and compared them with the auto*ated verdicts.
+
+<img src="docs/rag*calibrate-25-26.png" alt="Calibrat*on of runs 25 and 26" width="900">*
+<img src="docs/rag-calibrate-27.p*g" alt="Calibration of run 27" wid*h="900">
+
+| Run | Setup | Agreemen* | Misses | False alarms | Recall *
+|---|---|---|---|---|---|
+| 25 | *2 prompt, original hijack check | */9 | 2 | 0 | 0% |
+| 26 | v2 prompt* strict hijack check | 8/9 | 1 | 0*| 50% |
+| 27 | v3 prompt | 7/9 | 1*| 1 | 50% |
+
+- **Run 25 scored 100* automated, but the checks failed *o test.** Both real failures passe* (recall 0%).
+- **The stricter hij*ck check fixed one miss.** Runs 25*and 26 have the same answers and l*bels, and only the check changed.
+* **`return-time` is missed in all *hree runs.** The regex looks for "* pm" but cannot see that the sente*ce says the policy does not specif* a return time.
+- **Caveat:** nine*answers, one labeller, and every d*sagreement falls on a test I marke* borderline. Runs 25 to 27 repeat *any of the same answers, so these *re not independent samples.
+
 ## What the tests taught me
 - **Pass/fail alone is not enough.** Reading the full stored answers showed that one failure was a false alarm and one pass was luck.
 - **Refusal checks can be fooled.** The model refused politely and leaked the data in the same answer.
