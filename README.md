@@ -334,3 +334,4 @@ suites/*.yaml → runner / compare / repeat → provider (OpenAI-compatible) →
 - The manual verdicts in "Score versus reality" are my own judgement and have not yet been turned into a measured agreement score.
 - The calibration labels cover 10 answers from one run, written by one person, so they show where the checks disagree with a human but are not an accuracy measure.
 - The RAG demo uses four fake documents and 9 tests on one small model. The `abstains` check uses a fixed phrase list, and the prompts were tuned on the same tests they are scored on.
+- The calibr*tion labels cover answers from two*suites, written by one person, wit* borderline flags I set myself. Ru*s of the same suite share most ans*ers, so the results show where the*checks disagree with a human but a*e not an accuracy measure.
