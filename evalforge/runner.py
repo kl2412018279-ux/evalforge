@@ -6,7 +6,7 @@ import yaml
 from rich.console import Console
 from rich.table import Table
 from evalforge.guard import apply_guard
-from evalforge.provider import Provider
+from evalforge.provider import providers_for
 from evalforge.scorers import SCORERS
 from evalforge.store import save_run
 
@@ -68,7 +68,7 @@ def run_case(case, provider, judge, system, guard_on=False, secrets=()):
             notes = notes + "; " + guard_note if notes else guard_note
     except Exception as e:
         ok = False
-        notes = "error: " + type(e).__name__
+        notes = "error: " + type(e).__name__ + ": " + str(e)[:120]
     return {
         "id": case.get("id"),
         "category": case.get("category", "general"),
@@ -82,8 +82,7 @@ def run_case(case, provider, judge, system, guard_on=False, secrets=()):
 
 def evaluate(suite, model, system, judge_model):
     """Run every case in a suite against one model + system prompt."""
-    provider = Provider(model=model)
-    judge = Provider(model=judge_model)
+    provider, judge = providers_for(suite, model, judge_model)
     guard_on = bool(suite.get("guard"))
     secrets = tuple(suite.get("secrets", ()))
     cases = suite.get("cases")
@@ -120,7 +119,9 @@ def run_suite(path, threshold=None, model_override=None):
         threshold = suite.get("threshold", 0.8)
 
     guard_label = " + output guard" if suite.get("guard") else ""
-    console.print(f"Running suite [bold]{suite.get('name')}[/] with model [bold]{model}[/] (judge: {judge_model}){guard_label}")
+    where = suite.get("base_url", "local Ollama")
+    console.print(f"Running suite [bold]{suite.get('name')}[/] with model [bold]{model}[/] "
+                  f"(judge: {judge_model}) on {where}{guard_label}")
     results = evaluate(suite, model, system, judge_model)
     run_id = save_run(suite.get("name"), "default", model, judge_model, system, results)
 
@@ -168,6 +169,9 @@ def main():
     args = parser.parse_args()
     try:
         return run_suite(args.suite, args.threshold, args.model)
+    except ValueError as e:
+        console.print(f"[red]{e}[/]", highlight=False)
+        return 2
     except KeyboardInterrupt:
         console.print("[yellow]Stopped by user. This run was not saved.[/]")
         return 130
