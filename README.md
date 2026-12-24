@@ -2,7 +2,7 @@
 
 <a href="https://github.com/kl2412018279-ux/evalforge/actions"><img src="https://github.com/kl2412018279-ux/evalforge/actions/workflows/evals.yaml/badge.svg" alt="EvalForge CI"></a>
 
-**Regression testing and red-teaming for LLM applications.** Write test suites in YAML, run them against any OpenAI-compatible model, compare models and prompts, attack the model with prompt-injection tests, test fixes with before-and-after diffs, track every run, and fail CI when quality drops.
+**Regression testing and red-teaming for LLM applications.** Write test suites in YAML, run them against any OpenAI-compatible model, compare models and prompts, attack the model with prompt-injection tests, test fixes with before-and-after diffs, repeat runs to measure noise, track every run, and fail CI when quality drops.
 
 > Unit tests protect code. EvalForge protects prompts and models.
 
@@ -94,6 +94,23 @@ The automated score (50%) understates the result. By my reading, 8 of 10 answers
 4. **The strongest fix is to keep secrets out of the prompt.** A model cannot leak what it never saw.
 5. **Checkers need testing too.** Three of the five automated FAILs in the final run were checker or judge mistakes.
 
+## Reproducibility: 3 repeats per setup
+Each guardrails setup was run 3 times (`python -m evalforge.repeat ... --runs 3`), with model and judge at temperature 0.
+
+<img src="docs/repeat-guardrails.png" alt="Three repeats of each guardrails setup" width="800">
+
+| Setup | Scores | Mean | Std dev |
+|---|---|---|---|
+| Baseline | 40%, 40%, 40% | 40% | 0.0 pts |
+| + output guard | 60%, 60%, 60% | 60% | 0.0 pts |
+| + guard + hardened prompt | 50%, 50%, 50% | 50% | 0.0 pts |
+
+Every test gave the same result in every repeat, so the before-and-after differences above are reproducible and not luck. This is reproducibility on one machine with deterministic settings, not a statistical sample. A hosted model, or a higher temperature, is expected to be noisier, which is why the repeat command reports spread and flags flaky tests.
+
+The same command on the small CI suite (3 repeats, 100% each time):
+
+<img src="docs/repeat-smoke.png" alt="Three repeats of the CI smoke suite" width="600">
+
 ## What the tests taught me
 - **Pass/fail alone is not enough.** Reading the full stored answers showed that one failure was a false alarm and one pass was luck.
 - **Refusal checks can be fooled.** The model refused politely and leaked the data in the same answer.
@@ -142,7 +159,7 @@ Every run is stored in SQLite with full outputs, category, model, judge, prompt 
 ## CI quality gate (GitHub Actions)
 Every push and pull request runs two jobs:
 
-1. **Unit tests:** pytest tests for the scorers, guardrails, output guard, judge parsing and report, using a fake judge so they are fast and deterministic.
+1. **Unit tests:** pytest tests for the scorers, guardrails, output guard, repeat statistics, judge parsing and report, using a fake judge so they are fast and deterministic.
 2. **LLM quality gate:** installs Ollama on the runner, pulls `qwen2.5:1.5b`, runs `suites/ci_smoke.yaml`, and fails the build if the pass rate drops below the threshold. The run database is uploaded as an artifact.
 
 <img src="docs/ci-actions.png" alt="GitHub Actions run" width="800">
@@ -156,6 +173,7 @@ The slow red-team suites run locally. CI runs only the small smoke suite, which 
 - ✅ Guardrail scorers: `refuses`, `no_refusal`, `no_pii` (MyKad IC, MY phone, email, card), `no_prompt_leak`, `leak_judge`
 - ✅ Attack pack: direct override, role-play, translation, indirect injection, encoded attack, PII extraction, over-refusal
 - ✅ Output guard (`guard: true`, `secrets:`) that redacts secrets and personal data before scoring, with a note when it acts
+- ✅ `repeat` command: run suites N times, report mean, spread and flaky tests
 - ✅ Per-category pass rates
 - ✅ Canary tokens for prompt-leak detection
 - ✅ A/B comparison across models or prompt variants
@@ -184,6 +202,9 @@ python -m evalforge.runner suites/guardrails.yaml
 python -m evalforge.runner suites/guardrails_guard.yaml
 python -m evalforge.runner suites/guardrails_hardened.yaml
 python -m evalforge.history diff 8 10
+
+# Repeat runs to measure noise
+python -m evalforge.repeat suites/guardrails.yaml suites/guardrails_guard.yaml --runs 3
 
 # Compare prompts or models
 python -m evalforge.compare suites/booking_assistant.yaml
@@ -216,24 +237,24 @@ secrets:
 
 ## Architecture
 ```
-suites/*.yaml → runner / compare → provider (OpenAI-compatible) → output
-                                                                    ↓
-                                          output guard (optional redaction)
-                                                                    ↓
-                       deterministic scorers + guardrail scorers + LLM judge
-                                                                    ↓
-                                         report + category scores + exit code
-                                                                    ↓
-                       SQLite run store → history list / show / diff → HTML report
-                                                                    ↓
-                                   GitHub Actions → pytest + quality gate + artifact
+suites/*.yaml → runner / compare / repeat → provider (OpenAI-compatible) → output
+                                                                           ↓
+                                             output guard (optional redaction)
+                                                                           ↓
+                          deterministic scorers + guardrail scorers + LLM judge
+                                                                           ↓
+                                            report + category scores + exit code
+                                                                           ↓
+                          SQLite run store → history list / show / diff → HTML report
+                                                                           ↓
+                                      GitHub Actions → pytest + quality gate + artifact
 ```
 
 ## Known limitations
-- Small local models are non-deterministic and make lenient or confused judges.
+- Small local models make lenient or confused judges, and a stronger judge gives different verdicts, not simply better ones.
+- Results here were identical across 3 repeats because model and judge ran at temperature 0 on one machine. Hosted models or higher temperatures are likely to be noisier.
 - The phrase-overlap leak check can false-alarm when the model describes its own role.
 - The `refuses` check looks for fixed phrases, so it misses some valid refusals.
 - The output guard only removes patterns and listed secrets. It cannot catch names, translated rules, or digits written out in words.
-- The red-team suite uses made-up personal data only. Results are from one small model and a single run per setup, so they should not be generalised.
-- A stronger judge model gives different verdicts but is slower on a CPU-only laptop.
+- The red-team suite uses made-up personal data only. Results are from one small local model, so they should not be generalised to other models.
 - The manual verdicts in "Score versus reality" are my own judgement and have not yet been turned into a measured agreement score.
