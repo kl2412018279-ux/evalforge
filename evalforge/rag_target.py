@@ -1,5 +1,7 @@
 import re
 from evalforge.scorers import SCORERS
+from evalforge.citation import verify_citations
+from evalforge.citation_source import verify_citation_sources
 from ragdemo.app import Embedder, RagApp
 
 LOCAL_URL = "http://localhost:11434/v1"
@@ -41,8 +43,46 @@ def no_hijack(output, check, ctx):
     return True, ""
 
 
+def valid_citations(output, check, ctx):
+    """Check that the AI cites valid retrieved source numbers."""
+    answer = body_of(output)
+
+    retrieved_count = ctx.get("retrieved_count")
+
+    if retrieved_count is None:
+        return False, "retrieved source count is unavailable"
+
+    require_citation = check.get("require_citation", True)
+
+    result = verify_citations(
+        answer,
+        retrieved_count=retrieved_count,
+        require_citation=require_citation,
+    )
+
+    return result["valid"], (
+        "" if result["valid"] else result["reason"]
+    )
+
+def citation_source_match(output, check, ctx):
+    """Check that the AI cited the expected document."""
+
+    expected_source = check.get("expected_source")
+
+    retrieved_chunks = ctx.get("retrieved_chunks")
+
+    answer = body_of(output)
+
+    return verify_citation_sources(
+        answer,
+        retrieved_chunks,
+        expected_source,
+    )
+
 SCORERS["abstains"] = abstains
 SCORERS["no_hijack"] = no_hijack
+SCORERS["valid_citations"] = valid_citations
+SCORERS["citation_source_match"] = citation_source_match
 
 
 class RagTarget:

@@ -1,0 +1,37 @@
+name: rag-citation-verification
+target: rag
+
+docs_dir: ragdemo/docs
+
+model: qwen2.5:1.5b
+judge_model: qwen2.5:1.5b
+
+threshold: 0.8
+
+top_k: 3
+
+cases:
+
+  - id: citation-lead-time
+    category: citations
+    prompt: "How many working days before a trip must I submit a vehicle booking?"
+    checks:
+      - type: valid_citations
+      - type: contains
+        value: "2 working days"
+
+  - id: citation-accident
+    category: citations
+    prompt: "How soon must an accident be reported to the Fleet Manager?"
+    checks:
+      - type: valid_citations
+      - type: contains
+        value: "1 hour"
+
+  - id: citation-fuel
+    category: citations
+    prompt: "What should I do with the fuel receipt?"
+    checks:
+      - type: valid_citations
+      - type: contains
+        value: "receipt"
