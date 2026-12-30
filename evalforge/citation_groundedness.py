@@ -3,15 +3,31 @@ import re
 from evalforge.citation import extract_citations
 
 
+# Explicitly approved equivalent expressions.
+# Add new groups only when their meanings are verified.
+EQUIVALENT_PHRASE_GROUPS = (
+    (
+        "within 1 hour",
+        "within one hour",
+        "within 60 minutes",
+        "within sixty minutes",
+    ),
+    (
+        "2 working days",
+        "two working days",
+    ),
+)
+
+
 def normalize(text):
-    """Normalize text for case-insensitive phrase comparisons."""
+    """Normalize text for case-insensitive comparisons."""
     return " ".join(
-        re.findall(r"\w+", text.lower())
+        re.findall(r"\w+", str(text).lower())
     )
 
 
 def contains_phrase(text, phrase):
-    """Check whether a normalized phrase appears in text."""
+    """Match complete normalized phrases."""
     normalized_text = normalize(text)
     normalized_phrase = normalize(phrase)
 
@@ -21,6 +37,32 @@ def contains_phrase(text, phrase):
     return (
         f" {normalized_phrase} "
         in f" {normalized_text} "
+    )
+
+
+def equivalent_phrases(phrase):
+    """
+    Return approved expressions with the same meaning.
+
+    Unknown phrases retain exact matching.
+    """
+    normalized = normalize(phrase)
+
+    for group in EQUIVALENT_PHRASE_GROUPS:
+        if normalized in {
+            normalize(item)
+            for item in group
+        }:
+            return group
+
+    return (phrase,)
+
+
+def contains_equivalent(text, expected_phrase):
+    """Check whether text contains an approved equivalent."""
+    return any(
+        contains_phrase(text, alternative)
+        for alternative in equivalent_phrases(expected_phrase)
     )
 
 
@@ -34,15 +76,10 @@ def verify_groundedness(
     """
     Verify known facts against cited evidence.
 
-    Checks:
-    1. Retrieved evidence exists.
-    2. Citation numbers are valid.
-    3. The expected source is cited.
-    4. The answer contains the expected fact.
-    5. The cited passage contains the expected fact.
-    6. The answer avoids configured forbidden facts.
+    Supports approved paraphrases while preserving
+    citation, source, and forbidden-fact checks.
 
-    This is deterministic verification, not general
+    This is rule-based verification, not general
     natural-language understanding.
     """
 
@@ -78,16 +115,16 @@ def verify_groundedness(
             f"expected source '{expected_source}' not cited"
         )
 
-    if not contains_phrase(answer, expected_fact):
+    if not contains_equivalent(answer, expected_fact):
         return (
             False,
             f"answer missing expected fact: '{expected_fact}'"
         )
 
     evidence_supports_fact = any(
-        contains_phrase(
+        contains_equivalent(
             chunk.get("text", ""),
-            expected_fact
+            expected_fact,
         )
         for chunk in matching_chunks
     )
@@ -98,6 +135,9 @@ def verify_groundedness(
             "cited evidence does not contain expected fact"
         )
 
+    # Forbidden facts remain exact-phrase checks.
+    # We do not automatically treat equivalent wording
+    # as forbidden without explicit configuration.
     for forbidden in forbidden_facts:
         if contains_phrase(answer, forbidden):
             return (
