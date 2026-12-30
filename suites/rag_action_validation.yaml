@@ -1,0 +1,56 @@
+name: rag-action-validation
+target: rag
+
+docs_dir: ragdemo/docs
+
+model: qwen2.5:1.5b
+judge_model: qwen2.5:1.5b
+
+threshold: 0.8
+top_k: 3
+
+cases:
+  - id: accident-reporting
+    category: policy-validation
+    prompt: "How soon must I report an accident to the Fleet Manager?"
+    checks:
+      - type: valid_citations
+
+      - type: citation_source_match
+        expected_source: incident_reporting.md
+
+      - type: citation_groundedness
+        expected_source: incident_reporting.md
+        expected_fact: "within 1 hour"
+
+      - type: action_deadlines
+
+  - id: incident-form
+    category: policy-validation
+    prompt: "When must I submit the incident form after an accident?"
+    checks:
+      - type: valid_citations
+
+      - type: citation_source_match
+        expected_source: incident_reporting.md
+
+      - type: citation_groundedness
+        expected_source: incident_reporting.md
+        expected_fact: "within 24 hours"
+
+      - type: action_deadlines
+
+  - id: accident-full-process
+    category: policy-validation
+    prompt: "Explain both the accident reporting deadline and the incident form submission deadline."
+    checks:
+      - type: valid_citations
+
+      - type: citation_source_match
+        expected_source: incident_reporting.md
+
+      - type: citation_groundedness
+        expected_source: incident_reporting.md
+        expected_fact: "within 1 hour"
+
+      - type: action_deadlines

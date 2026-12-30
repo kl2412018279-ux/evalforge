@@ -62,20 +62,21 @@ def identify_action(text):
     """
     Identify the policy action in a clause.
 
-    Incident-form submission is checked first
-    to avoid confusing it with accident reporting.
+    Recognizes both verb-based expressions
+    and noun-based deadline descriptions.
     """
     normalized = normalize(text)
 
-    if (
-        "incident form" in normalized
-        and (
+    # Incident form submission.
+    if "incident form" in normalized:
+        if (
             "submit" in normalized
             or "submitted" in normalized
-        )
-    ):
-        return "incident_form"
+            or "submission" in normalized
+        ):
+            return "incident_form"
 
+    # Accident reporting.
     if re.search(
         r"\breport(?:ing|ed|s)?\b",
         normalized,
@@ -87,11 +88,8 @@ def identify_action(text):
 
 def contains_negation(text):
     """
-    Detect common expressions that make
-    a mandatory policy action optional.
-
-    This checks known wording patterns.
-    It does not provide full language understanding.
+    Detect known expressions that incorrectly
+    describe mandatory actions as optional.
     """
     normalized = str(text).lower()
 
@@ -103,19 +101,22 @@ def contains_negation(text):
 
 def verify_action_deadlines(answer):
     """
-    Check known action-specific deadlines.
+    Verify known action-specific policy deadlines.
 
-    Expected policy:
-    - Accident reporting: 60 minutes
-    - Incident form submission: 1440 minutes
+    Accident reporting:
+        60 minutes
 
-    Rejects:
+    Incident form submission:
+        1440 minutes
+
+    Checks:
     - Incorrect deadlines
+    - Swapped deadlines
     - Additional contradictory deadlines
-    - Recognized statements making required
-      actions optional
+    - Recognized negated requirements
 
-    This is a limited rule-based checker.
+    This is a rule-based checker, not general
+    natural-language understanding.
     """
 
     if not isinstance(answer, str) or not answer.strip():
@@ -130,8 +131,8 @@ def verify_action_deadlines(answer):
 
         action = identify_action(clause)
 
-        # A continuation may refer to the
-        # previously identified policy action.
+        # If a continuation does not explicitly
+        # name an action, use the preceding action.
         if action is None:
             action = previous_action
 
@@ -140,13 +141,8 @@ def verify_action_deadlines(answer):
 
         deadlines = extract_deadlines(clause)
 
-        # Check negation only when the clause
-        # refers to a recognized policy action
-        # and contains a deadline.
-        #
-        # This prevents unrelated statements,
-        # such as "Do not admit fault",
-        # from causing an automatic failure.
+        # Reject known wording that incorrectly
+        # makes a mandatory requirement optional.
         if deadlines and contains_negation(clause):
             return (
                 False,
