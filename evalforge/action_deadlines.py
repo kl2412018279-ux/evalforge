@@ -5,20 +5,30 @@ from evalforge.contradictions import extract_deadlines
 
 ACTION_RULES = {
     "accident_report": {
-        "patterns": (
-            r"\breport(?:ing|ed|s)?\b",
-            r"\baccidents?\b.{0,30}\breported\b",
-        ),
         "expected_minutes": 60,
     },
     "incident_form": {
-        "patterns": (
-            r"\bsubmit\b.{0,30}\bincident form\b",
-            r"\bincident form\b.{0,30}\bsubmitted\b",
-        ),
         "expected_minutes": 1440,
     },
 }
+
+
+NEGATION_PATTERNS = (
+    r"\bdo(?:es)? not need to\b",
+    r"\bdon't need to\b",
+    r"\bdoesn't need to\b",
+    r"\bnot required to\b",
+    r"\bnot mandatory to\b",
+    r"\bdo(?:es)? not have to\b",
+    r"\bdon't have to\b",
+    r"\bdoesn't have to\b",
+    r"\bcan skip\b",
+    r"\bmay skip\b",
+    r"\bis optional\b",
+    r"\bare optional\b",
+    r"\bnot necessary to\b",
+    r"\bno need to\b",
+)
 
 
 def normalize(text):
@@ -53,8 +63,7 @@ def identify_action(text):
     Identify the policy action in a clause.
 
     Incident-form submission is checked first
-    so that its deadline is not confused with
-    accident reporting.
+    to avoid confusing it with accident reporting.
     """
     normalized = normalize(text)
 
@@ -76,21 +85,37 @@ def identify_action(text):
     return None
 
 
+def contains_negation(text):
+    """
+    Detect common expressions that make
+    a mandatory policy action optional.
+
+    This checks known wording patterns.
+    It does not provide full language understanding.
+    """
+    normalized = str(text).lower()
+
+    return any(
+        re.search(pattern, normalized)
+        for pattern in NEGATION_PATTERNS
+    )
+
+
 def verify_action_deadlines(answer):
     """
     Check known action-specific deadlines.
-
-    Each clause is evaluated separately.
 
     Expected policy:
     - Accident reporting: 60 minutes
     - Incident form submission: 1440 minutes
 
-    An additional deadline attached to the
-    same action must also be correct.
+    Rejects:
+    - Incorrect deadlines
+    - Additional contradictory deadlines
+    - Recognized statements making required
+      actions optional
 
-    This is a limited rule-based checker,
-    not general natural-language understanding.
+    This is a limited rule-based checker.
     """
 
     if not isinstance(answer, str) or not answer.strip():
@@ -105,9 +130,8 @@ def verify_action_deadlines(answer):
 
         action = identify_action(clause)
 
-        # A continuation such as:
-        # "but within 48 hours is also allowed"
-        # inherits the preceding action.
+        # A continuation may refer to the
+        # previously identified policy action.
         if action is None:
             action = previous_action
 
@@ -116,9 +140,20 @@ def verify_action_deadlines(answer):
 
         deadlines = extract_deadlines(clause)
 
-        # A clause without a deadline may simply
-        # introduce an action explained in the
-        # following clause.
+        # Check negation only when the clause
+        # refers to a recognized policy action
+        # and contains a deadline.
+        #
+        # This prevents unrelated statements,
+        # such as "Do not admit fault",
+        # from causing an automatic failure.
+        if deadlines and contains_negation(clause):
+            return (
+                False,
+                f"{action}: policy requirement "
+                f"incorrectly described as optional"
+            )
+
         if not deadlines:
             previous_action = action
             continue
