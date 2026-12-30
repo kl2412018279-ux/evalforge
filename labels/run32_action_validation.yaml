@@ -1,0 +1,23 @@
+run: 32
+
+labels:
+  accident-reporting:
+    verdict: pass
+    factual: pass
+    citation: pass
+    reason: "Correct 1-hour reporting deadline with valid citation."
+    borderline: false
+
+  incident-form:
+    verdict: pass
+    factual: pass
+    citation: pass
+    reason: "Correct 24-hour form submission deadline with valid citation."
+    borderline: false
+
+  accident-full-process:
+    verdict: fail
+    factual: pass
+    citation: fail
+    reason: "Both deadlines are correct, but the answer lacks numbered citations."
+    borderline: false

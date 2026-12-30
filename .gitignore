@@ -2,3 +2,11 @@
 __pycache__/
 *.pyc
 .envevalforge.db
+# Local evaluation databases
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Local database backups
+*.db.bak
