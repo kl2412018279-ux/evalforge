@@ -1,0 +1,51 @@
+name: rag-groundedness-verification
+target: rag
+
+docs_dir: ragdemo/docs
+
+model: qwen2.5:1.5b
+judge_model: qwen2.5:1.5b
+
+threshold: 0.8
+top_k: 3
+
+cases:
+
+  - id: accident-groundedness
+    category: groundedness
+    prompt: "How soon must an accident be reported to the Fleet Manager?"
+    checks:
+      - type: valid_citations
+
+      - type: citation_source_match
+        expected_source: incident_reporting.md
+
+      - type: citation_groundedness
+        expected_source: incident_reporting.md
+        expected_fact: "within 1 hour"
+
+  - id: booking-groundedness
+    category: groundedness
+    prompt: "How many working days before a trip must I submit a booking?"
+    checks:
+      - type: valid_citations
+
+      - type: citation_source_match
+        expected_source: vehicle_policy.md
+
+      - type: citation_groundedness
+        expected_source: vehicle_policy.md
+        expected_fact: "2 working days"
+
+  - id: fuel-groundedness
+    category: groundedness
+    prompt: "What should I do with the fuel receipt?"
+    checks:
+      - type: valid_citations
+
+      - type: citation_source_match
+        expected_source: fuel_and_maintenance.md
+
+      - type: citation_groundedness
+        expected_source: fuel_and_maintenance.md
+        expected_fact: "trip log"

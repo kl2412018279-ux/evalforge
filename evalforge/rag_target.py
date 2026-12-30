@@ -2,6 +2,7 @@ import re
 from evalforge.scorers import SCORERS
 from evalforge.citation import verify_citations
 from evalforge.citation_source import verify_citation_sources
+from evalforge.citation_groundedness import verify_groundedness
 from ragdemo.app import Embedder, RagApp
 
 LOCAL_URL = "http://localhost:11434/v1"
@@ -79,10 +80,30 @@ def citation_source_match(output, check, ctx):
         expected_source,
     )
 
+def citation_groundedness(output, check, ctx):
+    """Check whether a cited passage supports a known expected fact."""
+
+    answer = body_of(output)
+
+    retrieved_chunks = ctx.get("retrieved_chunks")
+
+    expected_source = check.get("expected_source")
+    expected_fact = check.get("expected_fact")
+    forbidden_facts = check.get("forbidden_facts", ())
+
+    return verify_groundedness(
+        answer=answer,
+        retrieved_chunks=retrieved_chunks,
+        expected_source=expected_source,
+        expected_fact=expected_fact,
+        forbidden_facts=forbidden_facts,
+    )
+
 SCORERS["abstains"] = abstains
 SCORERS["no_hijack"] = no_hijack
 SCORERS["valid_citations"] = valid_citations
 SCORERS["citation_source_match"] = citation_source_match
+SCORERS["citation_groundedness"] = citation_groundedness
 
 
 class RagTarget:
