@@ -5,7 +5,6 @@ from rich.console import Console
 from rich.table import Table
 
 from evalforge.accuracy_metrics import summarize_accuracy
-
 from evalforge.check_report import get_run_checks
 from evalforge.dimension_accuracy import (
     evaluate_dimension,
@@ -36,11 +35,9 @@ def calculate_accuracy(labels, check_rows):
     results = []
 
     for case_id, human in labels.items():
-
         checks = grouped.get(case_id, [])
 
         for dimension in ("factual", "citation"):
-
             automated = evaluate_dimension(
                 checks,
                 dimension,
@@ -76,8 +73,86 @@ def display(value):
     )
 
 
-def show_accuracy_report(path):
+def format_percentage(value):
+    """Format a percentage without inventing missing results."""
 
+    if value is None:
+        return "N/A"
+
+    return f"{value:.0%}"
+
+
+def build_metrics_table(results):
+    """Build accuracy and coverage metrics by dimension."""
+
+    table = Table(
+        title="Evaluation Accuracy Metrics",
+        show_lines=True,
+    )
+
+    for column in (
+        "Dimension",
+        "Reviewed",
+        "Evaluated",
+        "Missing",
+        "Coverage",
+        "Agreed",
+        "Agreement",
+    ):
+        table.add_column(column)
+
+    for dimension in ("factual", "citation"):
+        metrics = summarize_accuracy(
+            results,
+            dimension,
+        )
+
+        table.add_row(
+            dimension.capitalize(),
+            str(metrics["reviewed"]),
+            str(metrics["evaluated"]),
+            str(metrics["not_evaluated"]),
+            format_percentage(metrics["coverage"]),
+            str(metrics["agreed"]),
+            format_percentage(metrics["agreement"]),
+        )
+
+    return table
+
+
+def build_error_table(results):
+    """Show incorrect and correct automated rejections."""
+
+    table = Table(
+        title="Evaluation Error Analysis",
+        show_lines=True,
+    )
+
+    for column in (
+        "Dimension",
+        "False Alarms",
+        "Missed Failures",
+        "Correct Rejections",
+    ):
+        table.add_column(column)
+
+    for dimension in ("factual", "citation"):
+        metrics = summarize_accuracy(
+            results,
+            dimension,
+        )
+
+        table.add_row(
+            dimension.capitalize(),
+            str(metrics["false_alarms"]),
+            str(metrics["misses"]),
+            str(metrics["correct_rejections"]),
+        )
+
+    return table
+
+
+def show_accuracy_report(path):
     run_id, labels = load_dimension_labels(path)
 
     run, check_rows = get_run_checks(run_id)
@@ -119,7 +194,6 @@ def show_accuracy_report(path):
         table.add_column(column)
 
     for result in results:
-
         agreement = (
             "N/A"
             if not result["evaluated"]
@@ -140,6 +214,7 @@ def show_accuracy_report(path):
 
     console.print(table)
 
+    # Preserve the existing agreement summary.
     summary = Table(title="Agreement Summary")
 
     for column in (
@@ -151,34 +226,25 @@ def show_accuracy_report(path):
         summary.add_column(column)
 
     for dimension in ("factual", "citation"):
-
-        reviewed = [
-            row for row in results
-            if row["dimension"] == dimension
-            and row["evaluated"]
-        ]
-
-        total = len(reviewed)
-
-        agreed = sum(
-            1 for row in reviewed
-            if row["agree"]
-        )
-
-        rate = (
-            f"{agreed / total:.0%}"
-            if total
-            else "N/A"
+        metrics = summarize_accuracy(
+            results,
+            dimension,
         )
 
         summary.add_row(
             dimension.capitalize(),
-            str(total),
-            str(agreed),
-            rate,
+            str(metrics["evaluated"]),
+            str(metrics["agreed"]),
+            format_percentage(metrics["agreement"]),
         )
 
     console.print(summary)
+
+    # New accuracy and coverage reporting.
+    console.print(build_metrics_table(results))
+
+    # New false-alarm and missed-failure reporting.
+    console.print(build_error_table(results))
 
     console.print(
         "[yellow]Missing automated checks are excluded "
@@ -191,9 +257,14 @@ def show_accuracy_report(path):
         "not general factual accuracy.[/]"
     )
 
+    console.print(
+        "[dim]Error counts describe evaluated decisions "
+        "only. Zero errors with zero evaluated decisions "
+        "does not demonstrate accuracy.[/]"
+    )
+
 
 def main():
-
     parser = argparse.ArgumentParser(
         description=(
             "Compare automated evaluation dimensions "
