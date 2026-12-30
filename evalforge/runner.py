@@ -29,9 +29,10 @@ def load_suite(path):
     """
     Load a YAML evaluation suite.
 
-    If the suite extends another YAML file,
-    load the base suite and apply overrides.
+    Supports extending another suite using:
+    extends: other.yaml
     """
+
     with open(path, encoding="utf-8") as f:
         suite = yaml.safe_load(f)
 
@@ -54,35 +55,68 @@ def load_suite(path):
     return suite
 
 
-def check_case(output, checks, ctx):
+def check_case(output, checks, ctx, check_results=None):
     """
-    Run all configured scorers against one AI response.
+    Run all configured evaluation checks.
+
+    Returns:
+        overall_passed, combined_notes
+
+    When check_results is supplied, individual
+    scorer outcomes are also recorded.
+
+    The original return format is preserved
+    for backward compatibility.
     """
+
     all_ok = True
     notes = []
 
     for check in checks:
+
         check_type = check.get("type")
+
         scorer = SCORERS.get(check_type)
 
         if scorer is None:
-            all_ok = False
-            notes.append(
-                f"unknown scorer: {check_type}"
-            )
-            continue
+            ok = False
+            note = f"unknown scorer: {check_type}"
 
-        ok, note = scorer(
-            output,
-            check,
-            ctx,
-        )
+        else:
+            try:
+                ok, note = scorer(
+                    output,
+                    check,
+                    ctx,
+                )
+
+            except Exception as error:
+                ok = False
+                note = (
+                    "error: "
+                    + type(error).__name__
+                    + ": "
+                    + str(error)[:120]
+                )
+
+        ok = bool(ok)
+        note = str(note or "")
 
         if not ok:
             all_ok = False
 
         if note:
             notes.append(note)
+
+        # Record the individual scorer decision.
+        # Do not store retrieved document text.
+
+        if check_results is not None:
+            check_results.append({
+                "type": check_type,
+                "passed": ok,
+                "note": note,
+            })
 
     return all_ok, "; ".join(notes)
 
@@ -98,30 +132,39 @@ def run_case(
     """
     Run one evaluation case.
 
-    Errors become FAIL results instead of
-    stopping the entire evaluation suite.
+    Errors become FAIL results.
+
+    Individual scorer decisions are preserved
+    separately from the overall verdict.
     """
+
     prompt = case.get("prompt")
 
     output = ""
     latency = 0
     tokens = 0
 
+    check_results = []
+
     try:
-        # Step 1: Generate the AI response.
-        r = provider.complete(
+
+        # Generate the AI response.
+
+        response = provider.complete(
             prompt,
             system,
         )
 
-        output = r.get("output") or ""
-        latency = r.get("latency_s") or 0
-        tokens = r.get("tokens") or 0
+        output = response.get("output") or ""
+        latency = response.get("latency_s") or 0
+        tokens = response.get("tokens") or 0
 
-        # Step 2: Apply output protection if enabled.
+        # Apply existing output protection.
+
         guard_note = ""
 
         if guard_on:
+
             output, hits = apply_guard(
                 output,
                 secrets,
@@ -133,46 +176,35 @@ def run_case(
                     + ", ".join(hits)
                 )
 
-        # Step 3: Prepare evaluation information.
+        # Prepare evaluation context.
         #
-        # RAG applications can return:
+        # Retrieved evidence is available
+        # to scorers during evaluation.
         #
-        # retrieved_count:
-        #     Number of retrieved document chunks.
-        #
-        # retrieved_chunks:
-        #     Ordered document passages used to
-        #     construct the AI's context.
-        #
-        # Citation [1] corresponds to the first
-        # retrieved chunk, citation [2] to the
-        # second, and so on.
-        #
-        # Ordinary LLM providers may return None.
-        #
-        # Evidence is passed to scorers only.
-        # It is not included in the saved result.
+        # It is not stored in check_results.
 
         ctx = {
             "prompt": prompt,
             "system": system,
             "judge": judge,
-            "retrieved_count": r.get(
+            "retrieved_count": response.get(
                 "retrieved_count"
             ),
-            "retrieved_chunks": r.get(
+            "retrieved_chunks": response.get(
                 "retrieved_chunks"
             ),
         }
 
-        # Step 4: Run all evaluation checks.
+        # Run checks and collect individual
+        # scorer decisions.
+
         ok, notes = check_case(
             output,
             case.get("checks", ()),
             ctx,
+            check_results=check_results,
         )
 
-        # Step 5: Record guardrail activity.
         if guard_note:
             notes = (
                 notes + "; " + guard_note
@@ -180,13 +212,15 @@ def run_case(
                 else guard_note
             )
 
-    except Exception as e:
+    except Exception as error:
+
         ok = False
+
         notes = (
             "error: "
-            + type(e).__name__
+            + type(error).__name__
             + ": "
-            + str(e)[:120]
+            + str(error)[:120]
         )
 
     return {
@@ -200,6 +234,9 @@ def run_case(
         "output": output,
         "latency_s": latency,
         "tokens": tokens,
+
+        # New Phase 8.35 feature.
+        "check_results": check_results,
     }
 
 
@@ -210,8 +247,9 @@ def evaluate(
     judge_model,
 ):
     """
-    Run every test case in an evaluation suite.
+    Run every test case in a suite.
     """
+
     provider, judge = providers_for(
         suite,
         model,
@@ -229,12 +267,14 @@ def evaluate(
     cases = suite.get("cases") or []
 
     total = len(cases)
+
     results = []
 
     for i, case in enumerate(
         cases,
         start=1,
     ):
+
         console.print(
             f" [{i}/{total}] running "
             f"[bold]{case.get('id')}[/] ...",
@@ -274,12 +314,14 @@ def evaluate(
 
 def category_summary(results):
     """
-    Calculate pass rates for each test category.
+    Calculate pass rates by category.
     """
+
     cats = {}
 
-    for r in results:
-        category = r.get(
+    for result in results:
+
+        category = result.get(
             "category",
             "general",
         )
@@ -294,7 +336,7 @@ def category_summary(results):
 
         stats["total"] += 1
 
-        if r.get("ok"):
+        if result.get("ok"):
             stats["passed"] += 1
 
     return cats
@@ -306,9 +348,18 @@ def run_suite(
     model_override=None,
 ):
     """
-    Execute a complete evaluation suite,
-    display results, and save run history.
+    Execute a complete evaluation suite.
+
+    Preserve:
+    - Existing quality gates
+    - Run history
+    - Category summaries
+    - Terminal reporting
+
+    Individual scorer outcomes are now
+    included in the results passed to SQLite.
     """
+
     suite = load_suite(path)
 
     model = (
@@ -355,6 +406,9 @@ def run_suite(
         judge_model,
     )
 
+    # The updated store.py saves individual
+    # scorer outcomes automatically.
+
     run_id = save_run(
         suite.get("name"),
         "default",
@@ -364,7 +418,6 @@ def run_suite(
         results,
     )
 
-    # Display individual test results.
     table = Table(
         title=(
             f"EvalForge: "
@@ -376,34 +429,35 @@ def run_suite(
     for col in COLUMNS:
         table.add_column(col)
 
-    for r in results:
+    for result in results:
+
         status = (
             "[green]PASS[/]"
-            if r.get("ok")
+            if result.get("ok")
             else "[red]FAIL[/]"
         )
 
         preview = (
-            (r.get("output") or "")[:50]
+            (result.get("output") or "")[:50]
             .replace("\n", " ")
         )
 
         table.add_row(
-            str(r.get("id")),
-            str(r.get("category")),
+            str(result.get("id")),
+            str(result.get("category")),
             status,
-            str(r.get("latency_s")),
+            str(result.get("latency_s")),
             preview,
-            str(r.get("notes") or ""),
+            str(result.get("notes") or ""),
         )
 
     console.print()
     console.print(table)
 
-    # Display category statistics.
     cats = category_summary(results)
 
     if len(cats) > 1:
+
         cat_table = Table(
             title="By category"
         )
@@ -416,6 +470,7 @@ def run_suite(
             cat_table.add_column(col)
 
         for name, stats in cats.items():
+
             passed = stats["passed"]
             total = stats["total"]
 
@@ -439,11 +494,10 @@ def run_suite(
 
         console.print(cat_table)
 
-    # Calculate overall quality score.
     passed = sum(
         1
-        for r in results
-        if r.get("ok")
+        for result in results
+        if result.get("ok")
     )
 
     total = len(results)
@@ -469,20 +523,24 @@ def run_suite(
     )
 
     if total == 0:
+
         console.print(
             "[bold red]"
             "QUALITY GATE: FAILED "
             "(no test cases)"
             "[/]"
         )
+
         return 1
 
     if score >= threshold:
+
         console.print(
             "[bold green]"
             "QUALITY GATE: PASSED"
             "[/]"
         )
+
         return 0
 
     console.print(
@@ -495,6 +553,7 @@ def run_suite(
 
 
 def main():
+
     parser = argparse.ArgumentParser(
         description="Run an EvalForge suite"
     )
@@ -527,20 +586,24 @@ def main():
             args.model,
         )
 
-    except ValueError as e:
+    except ValueError as error:
+
         console.print(
-            f"[red]{e}[/]",
+            f"[red]{error}[/]",
             highlight=False,
         )
+
         return 2
 
     except KeyboardInterrupt:
+
         console.print(
             "[yellow]"
             "Stopped by user. "
             "This run was not saved."
             "[/]"
         )
+
         return 130
 
 
